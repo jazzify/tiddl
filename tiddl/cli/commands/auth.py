@@ -4,11 +4,11 @@ from typing import Annotated
 
 import typer
 
+from tiddl.cli.auth_data import load_auth_data, save_auth_data
 from tiddl.cli.console import console
 from tiddl.core.api.auth import AuthAPI
 from tiddl.core.exceptions import AuthClientError
 from tiddl.core.models.credentials import AuthData
-from tiddl.core.utils.auth import load_auth_data, save_auth_data
 
 auth_command = typer.Typer(
     name="auth", help="Manage Tidal authentication.", no_args_is_help=True
