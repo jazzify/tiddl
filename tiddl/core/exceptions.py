@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any
 
 
@@ -54,6 +55,18 @@ class ApiError(Exception):
 
 
 # Auth Exceptions
+class AuthRequiredError(AppException):
+    """Stored auth data is incomplete, the user has to log in."""
+
+    def __init__(self, missing: Sequence[str]):
+        self.missing = tuple(missing)
+        super().__init__(
+            "AUTH_REQUIRED",
+            f"Missing auth data: {', '.join(self.missing)}",
+            {"missing": list(self.missing)},
+        )
+
+
 class AuthClientError(Exception):
     def __init__(
         self,
