@@ -1,0 +1,48 @@
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from pytest_mock import MockerFixture
+
+from tiddl.core.api import AuthService, MemoryAuthStore, TidalAPI, create_api
+from tiddl.core.exceptions import AuthRequiredError
+from tiddl.core.models.credentials import AuthData
+
+FULL = AuthData(
+    token="tok",
+    refresh_token="ref",
+    expires_at=0,
+    user_id="42",
+    country_code="CO",
+)
+
+
+def test_create_api_wires_credentials(mocker: MockerFixture, tmp_path: Path):
+    service = AuthService(MemoryAuthStore(FULL), mocker.Mock())
+
+    api = create_api(service, cache_path=tmp_path / "cache", omit_cache=True)
+
+    assert isinstance(api, TidalAPI)
+    assert (api.user_id, api.country_code) == ("42", "CO")
+    assert api.client.token == "tok"
+    assert api.client.on_token_expiry == service.refresh_access_token
+
+
+def test_create_api_requires_login(mocker: MockerFixture, tmp_path: Path):
+    service = AuthService(MemoryAuthStore(), mocker.Mock())
+
+    with pytest.raises(AuthRequiredError):
+        create_api(service, cache_path=tmp_path / "cache")
+
+
+def test_client_refresh_updates_store(mocker: MockerFixture, tmp_path: Path):
+    auth_api = mocker.Mock()
+    auth_api.refresh_token.return_value = SimpleNamespace(
+        access_token="fresh", expires_in=10
+    )
+    store = MemoryAuthStore(FULL)
+    api = create_api(AuthService(store, auth_api), cache_path=tmp_path / "cache")
+
+    assert api.client.on_token_expiry is not None
+    assert api.client.on_token_expiry() == "fresh"
+    assert store.load().token == "fresh"

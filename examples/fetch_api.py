@@ -1,38 +1,14 @@
-from tiddl.core.api import TidalAPI, TidalClient
-from tiddl.core.api.store import FileAuthStore
-from tiddl.core.settings import APP_PATH, AUTH_DATA_FILE
+from tiddl.core.api import create_api_from_dir
+from tiddl.core.settings import APP_PATH
 
 # !! remember to be logged in, use `tiddl auth login`
 # it will save auth token in /home_directory/.tiddl/auth.json
+#
+# `create_api_from_dir` reads that file, caches requests in the same
+# directory and refreshes the token on its own when it expires.
+# It raises `AuthRequiredError` if you are not logged in.
 
-# in case your token expired, then use `tiddl auth refresh`
-
-# load our token, country code and user id from file
-auth_data = FileAuthStore(AUTH_DATA_FILE).load()
-
-# we make sure auth_data is not empty = we are logged in
-
-assert auth_data.token  # nosec B101
-assert auth_data.country_code  # nosec B101
-assert auth_data.user_id  # nosec B101
-
-# we create Client for our API.
-# this is custom client that can cache requests
-# to make the API more efficient
-
-client = TidalClient(
-    token=auth_data.token,
-    cache_name=APP_PATH / "api_cache",  # path to cache api requests
-    debug_path=APP_PATH / "api_debug",  # optional, used for debugging api
-)
-
-# this is our Tidal API that will call the endpoints
-
-api = TidalAPI(
-    client,
-    country_code=auth_data.country_code,
-    user_id=auth_data.user_id,
-)
+api = create_api_from_dir(APP_PATH)
 
 if __name__ == "__main__":
     # make the API call
