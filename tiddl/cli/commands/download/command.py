@@ -7,13 +7,13 @@ import typer
 
 from tiddl.cli.commands.auth import refresh
 from tiddl.cli.ctx import Context
+from tiddl.cli.settings import CONFIG
 from tiddl.core.models.downloader import (
     DownloadOptions,
     ItemPipelineOptions,
     PlanOptions,
 )
 from tiddl.core.models.tidal.resources import TidalResource
-from tiddl.core.settings import CONFIG
 from tiddl.core.types import (
     ChoiceFilterArtistSingles,
     ChoiceFilterAtmos,

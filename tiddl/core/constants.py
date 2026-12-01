@@ -14,6 +14,7 @@ ENV_APP_PATH = "TIDDL_PATH"
 APP_DIR_NAME = ".tiddl"
 # Config
 CONFIG_FILENAME = "config.toml"
+AUTH_FILENAME = "auth.json"
 DEFAULT_DOWNLOAD_PATH = Path.home() / "Music" / "tiddl"
 # App
 VERSION = "v3.4.4"

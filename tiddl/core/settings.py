@@ -5,7 +5,6 @@ from tomllib import loads as parse_toml
 
 from tiddl.core.constants import (
     APP_DIR_NAME,
-    CONFIG_FILENAME,
     ENV_APP_PATH,
 )
 from tiddl.core.models.settings import Config
@@ -37,8 +36,3 @@ def create_app_path() -> Path:
     app_path = get_app_path()
     app_path.mkdir(exist_ok=True)
     return app_path
-
-
-APP_PATH = create_app_path()
-AUTH_DATA_FILE = APP_PATH / "auth.json"
-CONFIG = load_config_file(APP_PATH / CONFIG_FILENAME)

@@ -2,10 +2,10 @@ from pathlib import Path
 
 import typer
 
+from tiddl.cli.settings import APP_PATH, AUTH_DATA_FILE
 from tiddl.core.api import AuthService, FileAuthStore, TidalAPI, create_api
 from tiddl.core.exceptions import AuthRequiredError, CLIValidationException
 from tiddl.core.models.tidal.resources import TidalResource
-from tiddl.core.settings import APP_PATH, AUTH_DATA_FILE
 
 
 class ContextObject:
