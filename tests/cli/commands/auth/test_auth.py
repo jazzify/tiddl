@@ -1,244 +1,227 @@
 from time import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import pytest
 from typer.testing import CliRunner
 
 from tiddl.cli.commands.auth import auth_command
+from tiddl.core.api.service import AuthService
+from tiddl.core.api.store import MemoryAuthStore
 from tiddl.core.exceptions import AuthClientError
 from tiddl.core.models.credentials import AuthData
 
 runner = CliRunner()
 
+NOW = 1000
 
-def test_login_already_logged(monkeypatch: pytest.MonkeyPatch):
+
+def invoke(args: list[str], data: AuthData | None = None):
+    """Run an auth command against an in-memory store and a mocked Tidal API."""
+    api = MagicMock()
+    store = MemoryAuthStore(data)
+    service = AuthService(store, api, clock=lambda: NOW, sleep=lambda _: None)
+    result = runner.invoke(auth_command, args, obj=SimpleNamespace(auth=service))
+    return result, store, api
+
+
+def device_auth() -> MagicMock:
+    device = MagicMock()
+    device.verificationUriComplete = "verify.uri"
+    device.deviceCode = "device123"
+    device.expiresIn = 60
+    device.interval = 1
+    return device
+
+
+def auth_response() -> MagicMock:
+    auth = MagicMock()
+    auth.access_token = "newtoken"
+    auth.refresh_token = "refreshtoken"
+    auth.expires_in = 3600
+    auth.user_id = 123
+    auth.user.countryCode = "US"
+    return auth
+
+
+def test_login_already_logged():
     """Should exit early if user is logged in."""
 
-    monkeypatch.setattr(
-        "tiddl.cli.commands.auth.load_auth_data", lambda: AuthData(token="token")
-    )
-
-    result = runner.invoke(auth_command, ["login"])
+    result, _, api = invoke(["login"], AuthData(token="token"))
 
     assert "Already logged in." in result.stdout
+    api.get_device_auth.assert_not_called()
     assert result.exit_code == 0
 
 
-def test_login_success(monkeypatch: pytest.MonkeyPatch):
+def test_login_success():
     """Should save user token."""
 
-    monkeypatch.setattr(
-        "tiddl.cli.commands.auth.load_auth_data", lambda: AuthData(token=None)
+    api = MagicMock()
+    api.get_device_auth.return_value = device_auth()
+    api.get_auth.side_effect = [
+        AuthClientError(error="authorization_pending"),
+        auth_response(),
+    ]
+    store = MemoryAuthStore()
+    service = AuthService(store, api, clock=lambda: NOW, sleep=lambda _: None)
+
+    with patch("tiddl.cli.commands.auth.typer.launch") as mock_launch:
+        result = runner.invoke(
+            auth_command, ["login"], obj=SimpleNamespace(auth=service)
+        )
+
+    mock_launch.assert_called_once_with("https://verify.uri")
+    saved = store.load()
+    assert saved.token == "newtoken"
+    assert saved.refresh_token == "refreshtoken"
+    assert saved.user_id == "123"
+    assert saved.country_code == "US"
+    assert saved.expires_at == NOW + 3600
+    assert "Logged in!" in result.stdout
+    assert result.exit_code == 0
+
+
+def test_login_no_browser():
+    api = MagicMock()
+    api.get_device_auth.return_value = device_auth()
+    api.get_auth.return_value = auth_response()
+    service = AuthService(
+        MemoryAuthStore(), api, clock=lambda: NOW, sleep=lambda _: None
     )
 
-    device_auth_mock = MagicMock()
-    device_auth_mock.verificationUriComplete = "verify.uri"
-    device_auth_mock.deviceCode = "device123"
-    device_auth_mock.expiresIn = 60
-    device_auth_mock.interval = 1
+    with patch("tiddl.cli.commands.auth.typer.launch") as mock_launch:
+        result = runner.invoke(
+            auth_command, ["login", "--no-browser"], obj=SimpleNamespace(auth=service)
+        )
 
-    auth_mock = MagicMock()
-    auth_mock.access_token = "newtoken"
-    auth_mock.refresh_token = "refreshtoken"
-    auth_mock.expires_in = 3600
-    auth_mock.user_id = 123
-    auth_mock.user.countryCode = "US"
-
-    with (
-        patch("tiddl.cli.commands.auth.AuthAPI") as MockAuthAPI,
-        patch("tiddl.cli.commands.auth.typer.launch") as mock_launch,
-        patch("tiddl.cli.commands.auth.save_auth_data") as mock_save,
-        patch("tiddl.cli.commands.auth.time", side_effect=lambda: 1000),
-        patch("tiddl.cli.commands.auth.sleep"),
-    ):
-        auth_api = MockAuthAPI.return_value
-        auth_api.get_device_auth.return_value = device_auth_mock
-        auth_api.get_auth.side_effect = [
-            AuthClientError(error="authorization_pending"),
-            auth_mock,
-        ]
-
-        result = runner.invoke(auth_command, ["login"])
-
-        auth_api.get_device_auth.assert_called_once()
-        auth_api.get_auth.assert_called()
-        mock_launch.assert_called_once_with("https://verify.uri")
-        mock_save.assert_called_once()
-        saved_data = mock_save.call_args[0][0]
-        assert saved_data.token == "newtoken"
-        assert "Logged in!" in result.stdout
-        assert result.exit_code == 0
+    mock_launch.assert_not_called()
+    assert "https://verify.uri" in result.stdout
 
 
-def test_login_expired(monkeypatch: pytest.MonkeyPatch):
+def test_login_expired():
     """Should not save token and exit."""
 
-    monkeypatch.setattr(
-        "tiddl.cli.commands.auth.load_auth_data", lambda: AuthData(token=None)
-    )
+    api = MagicMock()
+    api.get_device_auth.return_value = device_auth()
+    api.get_auth.side_effect = AuthClientError(error="expired_token")
+    store = MemoryAuthStore()
+    service = AuthService(store, api, clock=lambda: NOW, sleep=lambda _: None)
 
-    device_auth_mock = MagicMock()
-    device_auth_mock.verificationUriComplete = "verify.uri"
-    device_auth_mock.deviceCode = "device123"
-    device_auth_mock.expiresIn = 60
-    device_auth_mock.interval = 1
+    with patch("tiddl.cli.commands.auth.typer.launch") as mock_launch:
+        result = runner.invoke(
+            auth_command, ["login"], obj=SimpleNamespace(auth=service)
+        )
 
-    with (
-        patch("tiddl.cli.commands.auth.AuthAPI") as MockAuthAPI,
-        patch("tiddl.cli.commands.auth.typer.launch") as mock_launch,
-        patch("tiddl.cli.commands.auth.save_auth_data") as mock_save,
-        patch("tiddl.cli.commands.auth.time", side_effect=lambda: 1000),
-        patch("tiddl.cli.commands.auth.sleep"),
-    ):
-        auth_api = MockAuthAPI.return_value
-        auth_api.get_device_auth.return_value = device_auth_mock
-        auth_api.get_auth.side_effect = [
-            AuthClientError(error="expired_token"),
-        ]
-
-        result = runner.invoke(auth_command, ["login"])
-
-        auth_api.get_device_auth.assert_called_once()
-        auth_api.get_auth.assert_called()
-        mock_launch.assert_called_once_with("https://verify.uri")
-        mock_save.assert_not_called()
-        assert "Time for authentication has expired." in result.stdout
-        assert result.exit_code == 0
+    mock_launch.assert_called_once_with("https://verify.uri")
+    assert store.load() == AuthData()
+    assert "Time for authentication has expired." in result.stdout
+    assert result.exit_code == 0
 
 
-def test_logout_with_token(monkeypatch: pytest.MonkeyPatch):
+def test_logout_with_token():
     """Should clear auth data and logout token in API."""
 
-    monkeypatch.setattr(
-        "tiddl.cli.commands.auth.load_auth_data", lambda: AuthData(token="token")
-    )
+    result, store, api = invoke(["logout"], AuthData(token="token"))
 
-    with (
-        patch("tiddl.cli.commands.auth.AuthAPI") as MockAuthAPI,
-        patch("tiddl.cli.commands.auth.save_auth_data") as mock_save,
-    ):
-        mock_api_instance = MockAuthAPI.return_value
-        result = runner.invoke(auth_command, ["logout"])
-
-        mock_api_instance.logout_token.assert_called_once_with("token")
-        mock_save.assert_called_once_with(AuthData())
-
-        assert "Logged out successfully!\n" in result.stdout
-        assert result.exit_code == 0
+    api.logout_token.assert_called_once_with("token")
+    assert store.load() == AuthData()
+    assert "Logged out successfully!\n" in result.stdout
+    assert result.exit_code == 0
 
 
-def test_logout_no_token(monkeypatch: pytest.MonkeyPatch):
+def test_logout_no_token():
     """Should do nothing."""
 
-    monkeypatch.setattr(
-        "tiddl.cli.commands.auth.load_auth_data", lambda: AuthData(token=None)
-    )
+    result, _, api = invoke(["logout"], AuthData(token=None))
 
-    with (
-        patch("tiddl.cli.commands.auth.AuthAPI") as MockAuthAPI,
-    ):
-        result = runner.invoke(auth_command, ["logout"])
-
-        MockAuthAPI.assert_not_called()
-
-        assert "No active session found." in result.stdout
-        assert result.exit_code == 0
+    api.logout_token.assert_not_called()
+    assert "No active session found." in result.stdout
+    assert result.exit_code == 0
 
 
-def test_logout_force(monkeypatch: pytest.MonkeyPatch):
+def test_logout_force():
     """Should remove local token even when the API request raises an error."""
 
-    # 1. Mock existing session
-    monkeypatch.setattr(
-        "tiddl.cli.commands.auth.load_auth_data", lambda: AuthData(token="fake-token")
+    api = MagicMock()
+    api.logout_token.side_effect = Exception("Server Down")
+    store = MemoryAuthStore(AuthData(token="fake-token"))
+    service = AuthService(store, api)
+
+    result = runner.invoke(
+        auth_command, ["logout", "--force"], obj=SimpleNamespace(auth=service)
     )
 
-    with (
-        patch("tiddl.cli.commands.auth.AuthAPI") as MockAuthAPI,
-        patch("tiddl.cli.commands.auth.save_auth_data") as mock_save,
-    ):
-        # 2. Configure the mock to RAISE an exception
-        mock_api_instance = MockAuthAPI.return_value
-        mock_api_instance.logout_token.side_effect = Exception("Server Down")
-
-        # 3. Invoke with --force
-        result = runner.invoke(auth_command, ["logout", "--force"])
-
-        # 4. Assertions
-        # API was still called
-        mock_api_instance.logout_token.assert_called_once_with("fake-token")
-
-        # Local data was still wiped (this is the core of --force)
-        mock_save.assert_called_once_with(AuthData())
-
-        # Check for your specific "force" success message
-        assert "Token removed!" in result.stdout
-        assert result.exit_code == 0
+    api.logout_token.assert_called_once_with("fake-token")
+    assert store.load() == AuthData()
+    assert "Logout request failed: Server Down" in result.stdout
+    assert "Token removed!" in result.stdout
+    assert result.exit_code == 0
 
 
-def test_logout_fails_without_force(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        "tiddl.cli.commands.auth.load_auth_data", lambda: AuthData(token="token")
-    )
+def test_logout_fails_without_force():
+    api = MagicMock()
+    api.logout_token.side_effect = Exception("Error")
+    store = MemoryAuthStore(AuthData(token="token"))
+    service = AuthService(store, api)
 
-    with (
-        patch("tiddl.cli.commands.auth.AuthAPI") as MockAuthAPI,
-        patch("tiddl.cli.commands.auth.save_auth_data") as mock_save,
-    ):
-        MockAuthAPI.return_value.logout_token.side_effect = Exception("Error")
+    result = runner.invoke(auth_command, ["logout"], obj=SimpleNamespace(auth=service))
 
-        result = runner.invoke(auth_command, ["logout"])
-
-        assert "Local session retained" in result.stdout
-        mock_save.assert_not_called()  # Ensure data wasn't wiped
+    assert "Local session retained" in result.stdout
+    assert store.load().token == "token"  # data wasn't wiped
 
 
-def test_refresh_not_logged_in(monkeypatch: pytest.MonkeyPatch):
+def test_refresh_not_logged_in():
     """Should exit early if refresh_token is missing."""
 
-    monkeypatch.setattr(
-        "tiddl.cli.commands.auth.load_auth_data", lambda: AuthData(refresh_token=None)
-    )
-    result = runner.invoke(auth_command, ["refresh"])
+    result, _, api = invoke(["refresh"], AuthData(refresh_token=None))
 
     assert "Not logged in." in result.stdout
+    api.refresh_token.assert_not_called()
     assert result.exit_code == 0
 
 
-def test_refresh_not_expired(monkeypatch: pytest.MonkeyPatch):
+def test_refresh_not_expired():
     """Should exit early if token still valid."""
 
-    monkeypatch.setattr(
-        "tiddl.cli.commands.auth.load_auth_data",
-        lambda: AuthData(
-            token="abc", refresh_token="ref", expires_at=int(time()) + 3600
-        ),
-    )
-    result = runner.invoke(auth_command, ["refresh"])
+    # real clock: the printed remaining time is computed from the wall time
+    data = AuthData(token="abc", refresh_token="ref", expires_at=int(time()) + 3600)
+    api = MagicMock()
+    service = AuthService(MemoryAuthStore(data), api)
+
+    result = runner.invoke(auth_command, ["refresh"], obj=SimpleNamespace(auth=service))
 
     assert "Auth token expires in" in result.stdout
+    api.refresh_token.assert_not_called()
     assert result.exit_code == 0
 
 
-def test_refresh_success(monkeypatch: pytest.MonkeyPatch):
+def test_refresh_success():
     """Should refresh token if expired."""
 
-    expired_data = AuthData(
-        token="oldtoken", refresh_token="refreshtoken", expires_at=0
+    api = MagicMock()
+    api.refresh_token.return_value = MagicMock(access_token="newtoken", expires_in=60)
+    store = MemoryAuthStore(
+        AuthData(token="oldtoken", refresh_token="refreshtoken", expires_at=0)
     )
-    monkeypatch.setattr("tiddl.cli.commands.auth.load_auth_data", lambda: expired_data)
+    service = AuthService(store, api, clock=lambda: NOW)
 
-    mock_auth_response = MagicMock()
-    mock_auth_response.access_token = "newtoken"
+    result = runner.invoke(auth_command, ["refresh"], obj=SimpleNamespace(auth=service))
 
-    with (
-        patch("tiddl.cli.commands.auth.AuthAPI") as MockAuthAPI,
-        patch("tiddl.cli.commands.auth.save_auth_data") as mock_save,
-    ):
-        MockAuthAPI.return_value.refresh_token.return_value = mock_auth_response
+    api.refresh_token.assert_called_once_with("refreshtoken")
+    assert store.load().token == "newtoken"
+    assert "Auth token has been refreshed!" in result.stdout
+    assert result.exit_code == 0
 
-        result = runner.invoke(auth_command, ["refresh"])
 
-        mock_save.assert_called_once_with(expired_data)
-        assert "Auth token has been refreshed!" in result.stdout
-        assert result.exit_code == 0
+def test_refresh_force_when_valid():
+    api = MagicMock()
+    api.refresh_token.return_value = MagicMock(access_token="forced", expires_in=60)
+    data = AuthData(token="abc", refresh_token="ref", expires_at=NOW + 3600)
+    service = AuthService(MemoryAuthStore(data), api, clock=lambda: NOW)
+
+    result = runner.invoke(
+        auth_command, ["refresh", "--force"], obj=SimpleNamespace(auth=service)
+    )
+
+    api.refresh_token.assert_called_once_with("ref")
+    assert "Auth token has been refreshed!" in result.stdout

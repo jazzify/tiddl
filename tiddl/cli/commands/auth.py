@@ -1,37 +1,38 @@
 from datetime import datetime
-from time import sleep, time
 from typing import Annotated
 
 import typer
 
-from tiddl.cli.auth_data import load_auth_data, save_auth_data
 from tiddl.cli.console import console
-from tiddl.core.api.auth import AuthAPI
-from tiddl.core.exceptions import AuthClientError
-from tiddl.core.models.credentials import AuthData
+from tiddl.cli.ctx import Context
+from tiddl.core.api.service import (
+    LoginDone,
+    LoginExpired,
+    LoginPending,
+    LogoutStatus,
+    RefreshStatus,
+)
 
 auth_command = typer.Typer(
     name="auth", help="Manage Tidal authentication.", no_args_is_help=True
 )
 
 
-# TODO: add context and load auth data from ctx
 @auth_command.command(help="Login with your Tidal account.")
 def login(
+    ctx: Context,
     NO_BROWSER: Annotated[
         bool,
         typer.Option("--no-browser", "-n", help="Do not open browser."),
     ] = False,
 ):
+    auth = ctx.obj.auth
 
-    loaded_auth_data = load_auth_data()
-
-    if loaded_auth_data.token:
+    if auth.is_logged_in:
         console.print("[dim_info]Already logged in.")
         raise typer.Exit()
 
-    auth_api = AuthAPI()
-    device_auth = auth_api.get_device_auth()
+    device_auth = auth.start_login()
 
     uri = f"https://{device_auth.verificationUriComplete}"
 
@@ -40,45 +41,27 @@ def login(
 
     console.print(f"Go to '{uri}' and complete authentication!")
 
-    auth_end_at = time() + device_auth.expiresIn
-
     status_text = "Authenticating..."
 
     with console.status(status_text) as status:
-        while True:
-            sleep(device_auth.interval)
-
-            try:
-                auth = auth_api.get_auth(device_auth.deviceCode)
-                auth_data = AuthData(
-                    token=auth.access_token,
-                    refresh_token=auth.refresh_token,
-                    expires_at=auth.expires_in + int(time()),
-                    user_id=str(auth.user_id),
-                    country_code=auth.user.countryCode,
-                )
-                save_auth_data(auth_data)
-                status.console.print("[success]Logged in!")
-                break
-
-            except AuthClientError as e:
-                if e.error == "authorization_pending":
-                    time_left = auth_end_at - time()
+        for event in auth.poll_login(device_auth):
+            match event:
+                case LoginPending(seconds_left=time_left):
                     minutes, seconds = time_left // 60, int(time_left % 60)
                     status.update(
                         f"{status_text} time left: {minutes:.0f}:{seconds:02d}"
                     )
-                    continue
-
-                if e.error == "expired_token":
+                case LoginDone():
+                    status.console.print("[success]Logged in!")
+                case LoginExpired():
                     status.console.print(
                         "\n[error]Time for authentication has expired."
                     )
-                    break
 
 
 @auth_command.command(help="Logout and remove token from app.")
 def logout(
+    ctx: Context,
     force: Annotated[
         bool,
         typer.Option(
@@ -88,35 +71,25 @@ def logout(
         ),
     ] = False,
 ):
-    auth_data = load_auth_data()
+    result = ctx.obj.auth.logout(force=force)
 
-    # If there's no token, we are effectively already logged out locally
-    if not auth_data.token:
-        console.print("[warning]No active session found.")
-        return
+    if result.error is not None:
+        console.print(f"[error]Logout request failed: {result.error}")
 
-    try:
-        api = AuthAPI()
-        api.logout_token(auth_data.token)
-        success = True
-    except Exception as error:
-        console.print(f"[error]Logout request failed: {error}")
-        success = False
-
-    if not (success or force):
-        console.print("[warning]Local session retained. Use --force to override.")
-        return
-
-    save_auth_data(AuthData())
-
-    if success:
-        console.print("[success]Logged out successfully!")
-    elif force:
-        console.print("[success]Token removed!")
+    match result.status:
+        case LogoutStatus.NO_SESSION:
+            console.print("[warning]No active session found.")
+        case LogoutStatus.LOGGED_OUT:
+            console.print("[success]Logged out successfully!")
+        case LogoutStatus.FORCED:
+            console.print("[success]Token removed!")
+        case LogoutStatus.RETAINED:
+            console.print("[warning]Local session retained. Use --force to override.")
 
 
 @auth_command.command(help="Refreshes your token in app.")
 def refresh(
+    ctx: Context,
     FORCE: Annotated[
         bool,
         typer.Option(
@@ -133,28 +106,19 @@ def refresh(
         ),
     ] = 0,
 ):
-    loaded_auth_data = load_auth_data()
+    result = ctx.obj.auth.refresh(force=FORCE, early_expire=EARLY_EXPIRE_TIME)
 
-    if loaded_auth_data.refresh_token is None:
-        console.print("[error]Not logged in.")
-        raise typer.Exit()
-
-    if time() < (loaded_auth_data.expires_at - EARLY_EXPIRE_TIME) and not FORCE:
-        expiry_time = datetime.fromtimestamp(loaded_auth_data.expires_at)
-        remaining = expiry_time - datetime.now()
-        hours, remainder = divmod(remaining.seconds, 3600)
-        minutes, _ = divmod(remainder, 60)
-        console.print(
-            f"[dim_info]Auth token expires in {remaining.days}d {hours}h {minutes}m"
-        )
-        return
-
-    auth_api = AuthAPI()
-    auth_data = auth_api.refresh_token(loaded_auth_data.refresh_token)
-
-    loaded_auth_data.token = auth_data.access_token
-    loaded_auth_data.expires_at = auth_data.expires_in + int(time())
-
-    save_auth_data(loaded_auth_data)
-
-    console.print("[dim_info]Auth token has been refreshed!")
+    match result.status:
+        case RefreshStatus.NOT_LOGGED_IN:
+            console.print("[error]Not logged in.")
+            raise typer.Exit()
+        case RefreshStatus.STILL_VALID:
+            expiry_time = datetime.fromtimestamp(result.auth_data.expires_at)
+            remaining = expiry_time - datetime.now()
+            hours, remainder = divmod(remaining.seconds, 3600)
+            minutes, _ = divmod(remainder, 60)
+            console.print(
+                f"[dim_info]Auth token expires in {remaining.days}d {hours}h {minutes}m"
+            )
+        case RefreshStatus.REFRESHED:
+            console.print("[dim_info]Auth token has been refreshed!")
