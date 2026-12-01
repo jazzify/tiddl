@@ -13,7 +13,7 @@ log = getLogger(__name__)
 
 
 def load_auth_data(file_path: Path = AUTH_DATA_FILE) -> AuthData:
-    log.debug(f"loading from '{AUTH_DATA_FILE}'")
+    log.debug(f"loading from '{file_path}'")
     if not file_path.exists():
         return AuthData()
     try:

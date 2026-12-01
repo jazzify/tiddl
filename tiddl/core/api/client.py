@@ -67,6 +67,7 @@ class TidalClient:
         params: dict[str, Any] = {},
         expire_after: int = NEVER_EXPIRE,
         _attempt: int = 1,
+        _token_refreshed: bool = False,
     ) -> T:
         """
         Fetch data from the API endpoint
@@ -77,19 +78,20 @@ class TidalClient:
             f"{API_URL}/{endpoint}", params=params, expire_after=expire_after
         )
 
-        if res.status_code == 401 and self.on_token_expiry:
+        if res.status_code == 401 and self.on_token_expiry and not _token_refreshed:
             token = self.on_token_expiry()
 
             if token:
                 self.token = token
 
-            return self.fetch(
-                model=model,
-                endpoint=endpoint,
-                params=params,
-                expire_after=expire_after,
-                _attempt=MAX_RETRIES - 1,
-            )
+                return self.fetch(
+                    model=model,
+                    endpoint=endpoint,
+                    params=params,
+                    expire_after=expire_after,
+                    _attempt=_attempt,
+                    _token_refreshed=True,
+                )
 
         log.debug(
             f"{endpoint} {params} '{'HIT' if res.from_cache else 'MISS'}' [{res.status_code}]",
@@ -115,6 +117,7 @@ class TidalClient:
                 params=params,
                 expire_after=expire_after,
                 _attempt=_attempt + 1,
+                _token_refreshed=_token_refreshed,
             )
 
         if self.debug_path:

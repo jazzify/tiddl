@@ -92,3 +92,54 @@ def test_fetch_error_raises_api_error(mocker: MockerFixture, tmp_path: Path):
 
     with pytest.raises(ApiError):
         client.fetch(DummyModel, "bad/endpoint")
+
+
+def _response(mocker: MockerFixture, status: int, data: dict):
+    res = mocker.Mock()
+    res.status_code = status
+    res.from_cache = False
+    res.json.return_value = data
+    return res
+
+
+_UNAUTHORIZED = {"status": 401, "subStatus": "11002", "userMessage": "expired"}
+
+
+def test_fetch_refreshes_token_once_on_401(mocker: MockerFixture, tmp_path: Path):
+    on_expiry = mocker.Mock(return_value="new-token")
+    client = TidalClient("old", tmp_path / "cache", on_token_expiry=on_expiry)
+    client.session = mocker.Mock()
+    client.session.get.side_effect = [
+        _response(mocker, 401, _UNAUTHORIZED),
+        _response(mocker, 200, {"foo": "bar"}),
+    ]
+
+    assert client.fetch(DummyModel, "albums/1").foo == "bar"
+    on_expiry.assert_called_once()
+    assert client.token == "new-token"
+
+
+def test_fetch_does_not_loop_when_401_persists(mocker: MockerFixture, tmp_path: Path):
+    on_expiry = mocker.Mock(return_value="still-bad-token")
+    client = TidalClient("old", tmp_path / "cache", on_token_expiry=on_expiry)
+    client.session = mocker.Mock()
+    client.session.get.return_value = _response(mocker, 401, _UNAUTHORIZED)
+
+    with pytest.raises(ApiError):
+        client.fetch(DummyModel, "albums/1")
+
+    on_expiry.assert_called_once()
+    assert client.session.get.call_count == 2
+
+
+def test_fetch_401_without_new_token_raises(mocker: MockerFixture, tmp_path: Path):
+    on_expiry = mocker.Mock(return_value=None)
+    client = TidalClient("old", tmp_path / "cache", on_token_expiry=on_expiry)
+    client.session = mocker.Mock()
+    client.session.get.return_value = _response(mocker, 401, _UNAUTHORIZED)
+
+    with pytest.raises(ApiError):
+        client.fetch(DummyModel, "albums/1")
+
+    on_expiry.assert_called_once()
+    assert client.session.get.call_count == 1
