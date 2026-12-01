@@ -5,7 +5,7 @@ from typing import Annotated
 import typer
 
 from tiddl.cli.console import console
-from tiddl.core.auth.api import AuthAPI
+from tiddl.core.api.auth import AuthAPI
 from tiddl.core.exceptions import AuthClientError
 from tiddl.core.models.credentials import AuthData
 from tiddl.core.utils.auth import load_auth_data, save_auth_data

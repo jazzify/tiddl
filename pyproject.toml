@@ -64,7 +64,7 @@ type = "layers"
 layers = [
     "tiddl.cli",
     "tiddl.core.download",
-    "tiddl.core.api | tiddl.core.auth | tiddl.core.metadata | tiddl.core.utils | tiddl.core.protocols",
+    "tiddl.core.api | tiddl.core.metadata | tiddl.core.utils | tiddl.core.protocols",
     "tiddl.core.models",
     "tiddl.core.constants",
     "tiddl.core.types | tiddl.core.exceptions",
