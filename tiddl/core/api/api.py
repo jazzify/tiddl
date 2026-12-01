@@ -161,7 +161,7 @@ class TidalAPI:
             expire_after=3600,
         )
 
-    def get_favorites(self):
+    def get_favorites(self) -> Favorites:
         return self.client.fetch(
             Favorites,
             f"users/{self.user_id}/favorites/ids",
@@ -191,7 +191,7 @@ class TidalAPI:
             expire_after=EXPIRE_IMMEDIATELY,
         )
 
-    def get_search(self, query: str):
+    def get_search(self, query: str) -> Search:
         return self.client.fetch(
             Search,
             "search",

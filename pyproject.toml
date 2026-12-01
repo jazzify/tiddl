@@ -63,6 +63,7 @@ name = "Layers: each layer only imports from the ones below it"
 type = "layers"
 layers = [
     "tiddl.cli",
+    "tiddl.core.tiddl",
     "tiddl.core.download",
     "tiddl.core.api | tiddl.core.metadata | tiddl.core.utils | tiddl.core.protocols",
     "tiddl.core.models",

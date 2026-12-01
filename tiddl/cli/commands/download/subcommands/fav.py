@@ -3,7 +3,7 @@ from typing import Annotated, cast
 import typer
 
 from tiddl.cli.console import console
-from tiddl.cli.ctx import Context
+from tiddl.cli.state import get_authenticated_tiddl
 from tiddl.core.models.tidal.resources import TidalResource
 from tiddl.core.types import ResourceTypeLiteral
 
@@ -12,7 +12,6 @@ fav_subcommand = typer.Typer()
 
 @fav_subcommand.command()
 def fav(
-    ctx: Context,
     TYPES: Annotated[
         list[str],
         typer.Option(
@@ -27,7 +26,7 @@ def fav(
     Get your Tidal favorites. You can narrow them to any type of your choice.
     """
 
-    favorites = ctx.obj.api.get_favorites()
+    favorites = get_authenticated_tiddl().api.get_favorites()
     favorites_dict = favorites.model_dump()
     tidal_resources: list[TidalResource] = []
 

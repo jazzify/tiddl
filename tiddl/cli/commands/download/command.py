@@ -6,8 +6,8 @@ from typing import Annotated
 import typer
 
 from tiddl.cli.commands.auth import refresh
-from tiddl.cli.ctx import Context
 from tiddl.cli.settings import CONFIG
+from tiddl.cli.state import get_authenticated_tiddl
 from tiddl.core.models.downloader import (
     DownloadOptions,
     ItemPipelineOptions,
@@ -44,9 +44,8 @@ def add_resource_to_download(resources: list[TidalResource] | None, **kwargs):
 
     asyncio.run(
         download_resources(
-            obj=kwargs["obj"],
+            tiddl=get_authenticated_tiddl(),
             resources=resources,
-            config=CONFIG,
             download_options=DownloadOptions(
                 threads_count=kwargs["threads_count"],
                 track_quality=kwargs["track_quality"],
@@ -83,7 +82,6 @@ def add_resource_to_download(resources: list[TidalResource] | None, **kwargs):
     no_args_is_help=True, result_callback=add_resource_to_download
 )
 def download_callback(
-    ctx: Context,
     track_quality: Annotated[
         ChoiceQualityTrack,
         typer.Option(
@@ -187,5 +185,4 @@ def download_callback(
     Remember that better quality tracks and videos consume more bandwidth and storage space. Choose wisely based on your needs and available resources.
 
     """
-    ctx.invoke(refresh, EARLY_EXPIRE_TIME=600)
-    ctx.params["obj"] = ctx.obj
+    refresh(force=False, early_expire_time=600)

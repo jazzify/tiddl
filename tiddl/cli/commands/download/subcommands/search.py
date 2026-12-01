@@ -5,7 +5,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from tiddl.cli.console import console
-from tiddl.cli.ctx import Context
+from tiddl.cli.state import get_authenticated_tiddl
 from tiddl.core.models.tidal.items import (
     Album,
     Playlist,
@@ -23,7 +23,6 @@ search_subcommand = typer.Typer()
     no_args_is_help=True,
 )
 def search(
-    ctx: Context,
     query: Annotated[str, typer.Argument()],
     resource_types: Annotated[
         list[str],
@@ -57,7 +56,7 @@ def search(
     By default, it searches for all resource types. You can specify which resource types to search for using the `--type` option.
     """
 
-    results: Search = ctx.obj.api.get_search(query=query)
+    results: Search = get_authenticated_tiddl().api.get_search(query=query)
     table = _prepare_table(query)
     tidal_resources: list[TidalResource] = []
 

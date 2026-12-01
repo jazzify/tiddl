@@ -5,8 +5,6 @@ from requests_cache import StrOrPath
 from tiddl.core.api.api import TidalAPI
 from tiddl.core.api.client import TidalClient
 from tiddl.core.api.service import AuthService
-from tiddl.core.api.store import FileAuthStore
-from tiddl.core.constants import AUTH_FILENAME
 
 
 def create_api(
@@ -32,18 +30,3 @@ def create_api(
     )
 
     return TidalAPI(client, credentials.user_id, credentials.country_code)
-
-
-def create_api_from_dir(
-    app_dir: Path, omit_cache: bool = False, debug: bool = False
-) -> TidalAPI:
-    """
-    Shortcut for scripts: use the `auth.json` written by `tiddl auth login`
-    in `app_dir` (e.g. `~/.tiddl`) and cache requests there.
-    """
-    return create_api(
-        auth=AuthService(FileAuthStore(app_dir / AUTH_FILENAME)),
-        cache_path=app_dir / "api_cache",
-        omit_cache=omit_cache,
-        debug_path=app_dir / "api_debug" if debug else None,
-    )

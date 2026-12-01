@@ -15,12 +15,18 @@ runner = CliRunner()
 NOW = 1000
 
 
+def run(service: AuthService, args: list[str]):
+    """Run an auth command with `service` as the CLI's `Tiddl.auth`."""
+    with patch("tiddl.cli.state._tiddl", SimpleNamespace(auth=service)):
+        return runner.invoke(auth_command, args)
+
+
 def invoke(args: list[str], data: AuthData | None = None):
     """Run an auth command against an in-memory store and a mocked Tidal API."""
     api = MagicMock()
     store = MemoryAuthStore(data)
     service = AuthService(store, api, clock=lambda: NOW, sleep=lambda _: None)
-    result = runner.invoke(auth_command, args, obj=SimpleNamespace(auth=service))
+    result = run(service, args)
     return result, store, api
 
 
@@ -66,9 +72,7 @@ def test_login_success():
     service = AuthService(store, api, clock=lambda: NOW, sleep=lambda _: None)
 
     with patch("tiddl.cli.commands.auth.typer.launch") as mock_launch:
-        result = runner.invoke(
-            auth_command, ["login"], obj=SimpleNamespace(auth=service)
-        )
+        result = run(service, ["login"])
 
     mock_launch.assert_called_once_with("https://verify.uri")
     saved = store.load()
@@ -90,9 +94,7 @@ def test_login_no_browser():
     )
 
     with patch("tiddl.cli.commands.auth.typer.launch") as mock_launch:
-        result = runner.invoke(
-            auth_command, ["login", "--no-browser"], obj=SimpleNamespace(auth=service)
-        )
+        result = run(service, ["login", "--no-browser"])
 
     mock_launch.assert_not_called()
     assert "https://verify.uri" in result.stdout
@@ -108,9 +110,7 @@ def test_login_expired():
     service = AuthService(store, api, clock=lambda: NOW, sleep=lambda _: None)
 
     with patch("tiddl.cli.commands.auth.typer.launch") as mock_launch:
-        result = runner.invoke(
-            auth_command, ["login"], obj=SimpleNamespace(auth=service)
-        )
+        result = run(service, ["login"])
 
     mock_launch.assert_called_once_with("https://verify.uri")
     assert store.load() == AuthData()
@@ -147,9 +147,7 @@ def test_logout_force():
     store = MemoryAuthStore(AuthData(token="fake-token"))
     service = AuthService(store, api)
 
-    result = runner.invoke(
-        auth_command, ["logout", "--force"], obj=SimpleNamespace(auth=service)
-    )
+    result = run(service, ["logout", "--force"])
 
     api.logout_token.assert_called_once_with("fake-token")
     assert store.load() == AuthData()
@@ -164,7 +162,7 @@ def test_logout_fails_without_force():
     store = MemoryAuthStore(AuthData(token="token"))
     service = AuthService(store, api)
 
-    result = runner.invoke(auth_command, ["logout"], obj=SimpleNamespace(auth=service))
+    result = run(service, ["logout"])
 
     assert "Local session retained" in result.stdout
     assert store.load().token == "token"  # data wasn't wiped
@@ -188,7 +186,7 @@ def test_refresh_not_expired():
     api = MagicMock()
     service = AuthService(MemoryAuthStore(data), api)
 
-    result = runner.invoke(auth_command, ["refresh"], obj=SimpleNamespace(auth=service))
+    result = run(service, ["refresh"])
 
     assert "Auth token expires in" in result.stdout
     api.refresh_token.assert_not_called()
@@ -205,7 +203,7 @@ def test_refresh_success():
     )
     service = AuthService(store, api, clock=lambda: NOW)
 
-    result = runner.invoke(auth_command, ["refresh"], obj=SimpleNamespace(auth=service))
+    result = run(service, ["refresh"])
 
     api.refresh_token.assert_called_once_with("refreshtoken")
     assert store.load().token == "newtoken"
@@ -219,9 +217,7 @@ def test_refresh_force_when_valid():
     data = AuthData(token="abc", refresh_token="ref", expires_at=NOW + 3600)
     service = AuthService(MemoryAuthStore(data), api, clock=lambda: NOW)
 
-    result = runner.invoke(
-        auth_command, ["refresh", "--force"], obj=SimpleNamespace(auth=service)
-    )
+    result = run(service, ["refresh", "--force"])
 
     api.refresh_token.assert_called_once_with("ref")
     assert "Auth token has been refreshed!" in result.stdout

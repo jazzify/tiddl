@@ -4,7 +4,7 @@ from typing import Annotated
 import typer
 
 from tiddl.cli.console import console
-from tiddl.cli.ctx import Context
+from tiddl.cli.state import get_tiddl
 from tiddl.core.api.service import (
     LoginDone,
     LoginExpired,
@@ -20,13 +20,12 @@ auth_command = typer.Typer(
 
 @auth_command.command(help="Login with your Tidal account.")
 def login(
-    ctx: Context,
     NO_BROWSER: Annotated[
         bool,
         typer.Option("--no-browser", "-n", help="Do not open browser."),
     ] = False,
 ):
-    auth = ctx.obj.auth
+    auth = get_tiddl().auth
 
     if auth.is_logged_in:
         console.print("[dim_info]Already logged in.")
@@ -61,7 +60,6 @@ def login(
 
 @auth_command.command(help="Logout and remove token from app.")
 def logout(
-    ctx: Context,
     force: Annotated[
         bool,
         typer.Option(
@@ -71,7 +69,7 @@ def logout(
         ),
     ] = False,
 ):
-    result = ctx.obj.auth.logout(force=force)
+    result = get_tiddl().auth.logout(force=force)
 
     if result.error is not None:
         console.print(f"[error]Logout request failed: {result.error}")
@@ -89,14 +87,13 @@ def logout(
 
 @auth_command.command(help="Refreshes your token in app.")
 def refresh(
-    ctx: Context,
-    FORCE: Annotated[
+    force: Annotated[
         bool,
         typer.Option(
             "--force", "-f", help="Refresh token even when it is still valid."
         ),
     ] = False,
-    EARLY_EXPIRE_TIME: Annotated[
+    early_expire_time: Annotated[
         int,
         typer.Option(
             "--early-expire",
@@ -106,7 +103,7 @@ def refresh(
         ),
     ] = 0,
 ):
-    result = ctx.obj.auth.refresh(force=FORCE, early_expire=EARLY_EXPIRE_TIME)
+    result = get_tiddl().auth.refresh(force=force, early_expire=early_expire_time)
 
     match result.status:
         case RefreshStatus.NOT_LOGGED_IN:

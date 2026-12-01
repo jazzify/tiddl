@@ -5,8 +5,8 @@ import typer
 
 from tiddl.cli import commands
 from tiddl.cli.console import console
-from tiddl.cli.ctx import Context, ContextObject
-from tiddl.cli.settings import APP_PATH, CONFIG
+from tiddl.cli.settings import CONFIG
+from tiddl.cli.state import init_tiddl
 from tiddl.core.constants import VERSION
 from tiddl.core.utils.ffmpeg import is_ffmpeg_installed as ifs
 
@@ -19,7 +19,7 @@ app.add_typer(commands.download_command)
 
 @app.callback()
 def callback(
-    ctx: Context,
+    ctx: typer.Context,
     OMIT_CACHE: Annotated[
         bool,
         typer.Option(
@@ -39,12 +39,7 @@ def callback(
     is_ffmpeg_installed = ifs()
     log.debug(f"{is_ffmpeg_installed=}")
 
-    if DEBUG:
-        debug_path = APP_PATH / "api_debug"
-    else:
-        debug_path = None
-
-    ctx.obj = ContextObject(api_omit_cache=OMIT_CACHE, debug_path=debug_path)
+    init_tiddl(omit_cache=OMIT_CACHE, debug=DEBUG)
 
     if not is_ffmpeg_installed:
         console.print(

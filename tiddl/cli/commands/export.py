@@ -4,7 +4,6 @@ import typer
 
 from tiddl.cli.commands.auth import refresh
 from tiddl.cli.console import console
-from tiddl.cli.ctx import Context
 
 export_command = typer.Typer(name="export")
 
@@ -12,7 +11,7 @@ log = getLogger(__name__)
 
 
 @export_command.callback(no_args_is_help=True)
-def export_callback(ctx: Context):
+def export_callback(ctx: typer.Context):
     """
     Export Tidal data.
 
